@@ -1,7 +1,7 @@
 import { db, uid } from './db.js';
 import {
-  ETAPAS, TEMAS, TABLA_TEMPERATURA, TABLA_PESO, AVISO_REFERENCIA,
-  etapaPorDia, temperaturaIdeal, referenciaDia, fragmentosGuia,
+  ETAPAS, TEMAS, TABLA_TEMPERATURA, TABLA_PESO, TABLA_AGUA, BALANCEADOS, HUMEDAD, AVISO_REFERENCIA, FUENTE,
+  etapaPorDia, temperaturaIdeal, referenciaDia, aguaIdeal, balanceadoPorDia, fragmentosGuia,
 } from './datos/guia.js';
 import { crearBuscador } from './buscador.js';
 import * as rec from './recordatorios.js';
@@ -29,8 +29,18 @@ const REGISTROS = {
   alimento: { icono: '🌾', titulo: 'Comida', pregunta: '¿Cuántos kilos de comida les dio?', unidad: 'kg', decimales: true, ayuda: 'Un bulto suele pesar 40 kg.' },
   agua: { icono: '💧', titulo: 'Agua', pregunta: '¿Cuántos litros de agua tomaron?', unidad: 'litros', decimales: true },
   temperatura: { icono: '🌡️', titulo: 'Temperatura', pregunta: '¿Qué temperatura hay en el galpón?', unidad: '°C', decimales: true },
-  peso: { icono: '⚖️', titulo: 'Peso promedio', pregunta: '¿Cuánto pesan en promedio?', unidad: 'gramos', decimales: false, ayuda: 'Pese varias aves y saque el promedio en gramos (1 kg = 1000 g).' },
+  peso: { icono: '⚖️', titulo: 'Peso promedio', pregunta: '¿Cuánto pesan en promedio?', unidad: 'gramos', decimales: false, ayuda: 'Pese el 10 % del lote al azar y saque el promedio en gramos (1 kg = 1000 g).' },
 };
+const TIPOS_SANIDAD = [['vacuna', '💉 Vacuna'], ['vitaminas', '🧪 Vitaminas'], ['medicamento', '💊 Medicamento'], ['antiparasitario', '🪱 Antiparasitario']];
+const VIAS = [['agua', 'En el agua'], ['ojo', 'Gota en el ojo'], ['alimento', 'En el alimento'], ['inyeccion', 'Inyección'], ['otra', 'Otra']];
+const etiqueta = (lista, v) => (lista.find((x) => x[0] === v) || [v, v])[1];
+
+// Marca de dónde sale cada parte de la guía.
+function marcaFuente(s) {
+  return s.fuente === 'guia'
+    ? `<span class="fuente-guia">📗 Guía MAG${s.pag ? ', pág. ' + esc(s.pag) : ''}</span>`
+    : '<span class="fuente-comp">➕ Complemento (no está en la guía)</span>';
+}
 
 // ---------------------------------------------------------------------------
 // Datos y cálculos del lote
@@ -193,21 +203,49 @@ async function registrar(tipo) {
   const dia = diasEntre(lote.fechaIngreso, hoyISO());
   let ayuda = cfg.ayuda || '';
   if (tipo === 'temperatura') { const t = temperaturaIdeal(dia); ayuda = `Para el día ${dia}, lo ideal es de ${t.min} a ${t.max} °C.`; }
-  if (tipo === 'alimento') ayuda += ` Referencia para hoy: unos ${num((referenciaDia(dia).diario * lote.cantidad) / 1000, 0)} kg para todo el lote.`;
+  const vivas = (await resumen(lote)).vivas;
+  if (tipo === 'alimento') ayuda += ` Según la guía, hoy unos ${num((referenciaDia(dia).diario * vivas) / 1000, 0)} kg para todo el lote (${balanceadoPorDia(dia).nombre.toLowerCase()}).`;
+  if (tipo === 'agua') ayuda = `Según la guía, hoy unos ${num(aguaIdeal(dia, vivas), 0)} litros para todo el lote (más si hace calor).`;
+  if (tipo === 'peso') ayuda += ` Meta de la guía para el día ${dia}: unos ${num(referenciaDia(dia).peso, 0)} g.`;
+  const campos = [
+    { nombre: 'valor', etiqueta: `${cfg.pregunta} (${cfg.unidad})`, tipo: 'number', paso: cfg.decimales ? 'any' : 1, requerido: true, ayuda, min: tipo === 'temperatura' ? -10 : 0 },
+  ];
+  if (tipo === 'mortalidad') campos.push({ nombre: 'motivo', etiqueta: 'Motivo (si lo sabe)', placeholder: 'Ej.: calor, aplastados, enfermos…' });
+  campos.push({ nombre: 'fecha', etiqueta: 'Fecha', tipo: 'date', valor: hoyISO() });
   formulario({
     titulo: `${cfg.icono} ${cfg.titulo}`,
-    campos: [
-      { nombre: 'valor', etiqueta: `${cfg.pregunta} (${cfg.unidad})`, tipo: 'number', paso: cfg.decimales ? 'any' : 1, requerido: true, ayuda, min: tipo === 'temperatura' ? -10 : 0 },
-      { nombre: 'fecha', etiqueta: 'Fecha', tipo: 'date', valor: hoyISO() },
-    ],
-    alGuardar: async ({ valor, fecha }) => {
+    campos,
+    alGuardar: async ({ valor, fecha, motivo }) => {
       if (valor == null || valor < 0 && tipo !== 'temperatura') return false;
-      const l = await db.guardar('lecturas', { id: uid(), loteId: lote.id, tipo, valor, fecha: fecha || hoyISO(), hora: horaAhora(), origen: 'manual', sensorId: null });
+      const l = await db.guardar('lecturas', { id: uid(), loteId: lote.id, tipo, valor, ...(motivo ? { motivo } : {}), fecha: fecha || hoyISO(), hora: horaAhora(), origen: 'manual', sensorId: null });
       let msg = `Guardado: ${num(valor)} ${cfg.unidad}.`;
       const d = diasEntre(lote.fechaIngreso, l.fecha);
       if (tipo === 'temperatura') msg = semaforoTemperatura(valor, d)[1];
       if (tipo === 'peso') msg = semaforoPeso(valor, d)[1];
       aviso(msg, () => db.borrar('lecturas', l.id));
+    },
+  });
+}
+
+async function nuevaSanidad() {
+  const lote = await loteActivo();
+  if (!lote) return (location.hash = '#/lote-nuevo');
+  formulario({
+    titulo: '💉 Vacuna o medicina',
+    texto: 'La guía pide anotar cada vacuna y cada medicamento aplicado.',
+    campos: [
+      { nombre: 'clase', etiqueta: '¿Qué aplicó?', tipo: 'select', opciones: TIPOS_SANIDAD, valor: 'vacuna' },
+      { nombre: 'producto', etiqueta: 'Nombre del producto', requerido: true, placeholder: 'Ej.: Newcastle La Sota' },
+      { nombre: 'via', etiqueta: '¿Cómo lo aplicó?', tipo: 'select', opciones: VIAS, valor: 'agua' },
+      { nombre: 'dosis', etiqueta: 'Dosis y cantidad (opcional)', placeholder: 'Ej.: 1 frasco de 1.000 dosis' },
+      { nombre: 'motivo', etiqueta: 'Motivo o receta (opcional)', placeholder: 'Ej.: calendario, receta del Dr. …' },
+      { nombre: 'responsable', etiqueta: '¿Quién lo aplicó? (opcional)' },
+      { nombre: 'fecha', etiqueta: 'Fecha', tipo: 'date', valor: hoyISO() },
+    ],
+    alGuardar: async (v) => {
+      if (!v.producto) return false;
+      const l = await db.guardar('lecturas', { id: uid(), loteId: lote.id, tipo: 'sanidad', valor: null, ...v, fecha: v.fecha || hoyISO(), hora: horaAhora(), origen: 'manual', sensorId: null });
+      aviso(`Anotado: ${v.producto}.`, () => db.borrar('lecturas', l.id));
     },
   });
 }
@@ -340,6 +378,7 @@ function importar() {
 const ACCIONES = {
   registro: (el) => registrar(el.dataset.tipo),
   gasto: nuevoGasto,
+  sanidad: nuevaSanidad,
   venta: nuevaVenta,
   'lote-nuevo': nuevoLote,
   recordatorio: nuevoRecordatorio,
@@ -427,6 +466,7 @@ async function vistaHoy() {
       <h1>${diaTxt}</h1>
       <a class="enlace-tarjeta" href="#/guia/etapa/${etapa.id}"><span class="ico">${etapa.icono}</span>
         <span><b>${esc(etapa.nombre)}</b><br><span class="nota">${esc(etapa.resumen)}</span></span></a>
+      ${!cerrado && r.dia >= 0 ? `<p class="nota" style="margin:10px 0 0">🌾 Balanceado: <b>${balanceadoPorDia(r.dia).nombre}</b> · 🌡️ Ideal: <b>${temperaturaIdeal(r.dia).min} a ${temperaturaIdeal(r.dia).max} °C</b></p>` : ''}
     </section>
 
     ${alertas.map(([c, t]) => `<div class="tarjeta alerta ${c === 'rojo' ? 'roja' : ''}">${esc(t)}</div>`).join('')}
@@ -446,9 +486,11 @@ async function vistaHoy() {
     ${cerrado ? '' : `<h2>Anotar rápido</h2>
     <div class="rejilla rejilla-3">
       ${Object.entries(REGISTROS).map(([k, c]) => `<button class="rapido" data-accion="registro" data-tipo="${k}"><span>${c.icono}</span>${c.titulo}</button>`).join('')}
+      <button class="rapido" data-accion="sanidad"><span>💉</span>Vacuna o medicina</button>
       <button class="rapido" data-accion="gasto"><span>➖</span>Gasto</button>
+      <button class="rapido" data-accion="venta"><span>➕</span>Venta</button>
     </div>
-    <button class="btn ancho" data-accion="venta">➕ Anotar una venta</button>`}
+`}
 
     <p class="separador"><a href="#/preguntar" class="btn ancho">💬 Preguntarle a la guía</a></p>`;
 }
@@ -459,6 +501,7 @@ function vistaGuia() {
     const actual = dia != null ? etapaPorDia(dia).id : null;
     return `<h1>📖 Guía de crianza</h1>
       <p class="nota">Pollo de engorde, paso a paso. Toque una etapa para leerla.</p>
+      <p class="nota">📗 Basada en la <i>${esc(FUENTE.titulo)}</i> (${esc(FUENTE.autor)}). Lo marcado como «complemento» son prácticas estándar que la guía no trata.</p>
       <h2 class="separador">Etapas del lote</h2>
       ${ETAPAS.map((e) => `<a class="tarjeta enlace-tarjeta ${e.id === actual ? 'destacada' : ''}" href="#/guia/etapa/${e.id}">
         <span class="ico">${e.icono}</span><span class="crece"><b>${esc(e.nombre)}</b> ${e.id === actual ? '<span class="ahora">AHORA</span>' : ''}<br>
@@ -472,7 +515,7 @@ function vistaGuia() {
 }
 
 function secciones(lista) {
-  return lista.map((s) => `<section class="tarjeta"><h2>${esc(s.titulo)}</h2>
+  return lista.map((s) => `<section class="tarjeta"><h2>${esc(s.titulo)}</h2>${marcaFuente(s)}
     <ul class="guia-puntos">${s.puntos.map((p) => `<li>${esc(p)}</li>`).join('')}</ul></section>`).join('');
 }
 
@@ -498,10 +541,16 @@ function vistaTema(id) {
 function vistaTablas() {
   return `<a href="#/guia" class="nota">← Guía</a><h1 style="margin-top:8px">📋 Tablas de referencia</h1>
     <p class="nota">${esc(AVISO_REFERENCIA)}</p>
-    <section class="tarjeta"><h2>🌡️ Temperatura por edad</h2><table><tr><th>Edad</th><th>Temperatura</th></tr>
-      ${TABLA_TEMPERATURA.map((t) => `<tr><td>${t.hasta > 100 ? `Día ${t.desde} en adelante` : `Días ${t.desde} a ${t.hasta}`}</td><td>${t.min} a ${t.max} °C</td></tr>`).join('')}</table></section>
-    <section class="tarjeta"><h2>⚖️ Peso y comida por ave</h2><table><tr><th>Día</th><th>Peso</th><th>Comida al día</th><th>Comida total</th></tr>
-      ${TABLA_PESO.filter((p) => p.dia > 0).map((p) => `<tr><td>${p.dia}</td><td>${num(p.peso / 1000, 2)} kg</td><td>${p.diario} g</td><td>${num(p.acumulado / 1000, 2)} kg</td></tr>`).join('')}</table></section>`;
+    <section class="tarjeta"><h2>🌡️ Temperatura de confort</h2>${marcaFuente({ fuente: 'guia', pag: '23, 32' })}<table><tr><th>Edad</th><th>Temperatura</th></tr>
+      ${TABLA_TEMPERATURA.map((t) => `<tr><td>${esc(t.texto)}<br><span class="nota">${t.hasta > 100 ? `día ${t.desde} en adelante` : `días ${t.desde} a ${t.hasta}`}</span></td><td>${t.min} a ${t.max} °C</td></tr>`).join('')}</table>
+      <p class="nota" style="margin-top:8px">Humedad: ${HUMEDAD.min} a ${HUMEDAD.max} %.</p></section>
+    <section class="tarjeta"><h2>⚖️ Peso y balanceado por ave</h2>${marcaFuente({ fuente: 'guia', pag: '39, 42' })}<table><tr><th>Día</th><th>Peso</th><th>Balanceado al día</th></tr>
+      ${TABLA_PESO.filter((p) => p.dia > 0).map((p) => `<tr><td>${p.dia}</td><td>${num(p.peso, 0)} g</td><td>${p.diario} g</td></tr>`).join('')}</table>
+      <p class="nota" style="margin-top:8px">Pollito BB al llegar: 37 a 40 g.</p></section>
+    <section class="tarjeta"><h2>💧 Agua por cada 100 pollos</h2>${marcaFuente({ fuente: 'guia', pag: '25' })}<table><tr><th>Semana</th><th>Litros al día</th></tr>
+      ${TABLA_AGUA.map((l, i) => `<tr><td>${i + 1}</td><td>${l} L</td></tr>`).join('')}</table></section>
+    <section class="tarjeta"><h2>🌾 Tipos de balanceado</h2>${marcaFuente({ fuente: 'guia', pag: '21-22' })}<table><tr><th>Tipo</th><th>Días</th><th>Por ave</th><th>Proteína</th></tr>
+      ${BALANCEADOS.map((b) => `<tr><td>${b.nombre}</td><td>${b.dias}</td><td>${num(b.kgPorAve, 2)} kg</td><td>${b.proteina} %</td></tr>`).join('')}</table></section>`;
 }
 
 // --- Chat con la guía ---
@@ -511,8 +560,8 @@ function guardarChat() { try { sessionStorage.setItem('chat', JSON.stringify(cha
 
 const SUGERENCIAS = [
   '¿A qué temperatura deben estar los pollitos?', '¿Cómo sé si tienen frío?', '¿Cuántos pollos por metro cuadrado?',
-  '¿Cuándo vacunar contra Gumboro?', '¿Qué hago si tienen diarrea con sangre?', '¿Cuánto deben pesar a los 21 días?',
-  '¿Cuántas horas de luz?', '¿Cuánto tiempo de ayuno antes de vender?',
+  '¿Cuándo se vacuna contra Newcastle?', '¿Cómo se vacuna en el agua?', '¿Cuánto deben pesar a los 21 días?',
+  '¿Cuánta agua toman 100 pollos?', '¿Cuándo cambio de balanceado?', '¿Qué hago con los pollos muertos?',
 ];
 
 function preguntar(texto) {
@@ -524,7 +573,7 @@ function preguntar(texto) {
     chat.push({ de: 'guia', vacio: true });
   } else {
     const [mejor, ...otros] = res;
-    chat.push({ de: 'guia', titulo: mejor.titulo, origen: mejor.origen, ruta: mejor.ruta, puntos: mejor.destacados,
+    chat.push({ de: 'guia', titulo: mejor.titulo, origen: mejor.origen, ruta: mejor.ruta, puntos: mejor.destacados, fuente: mejor.fuente, pag: mejor.pag,
       otros: otros.filter((o) => o.puntaje > mejor.puntaje * 0.45).map((o) => ({ titulo: o.titulo, ruta: o.ruta, origen: o.origen })) });
   }
   guardarChat();
@@ -540,7 +589,7 @@ function vistaPreguntar() {
     if (m.vacio) return `<div class="burbuja guia">No encontré eso en la guía. 🤔<br>Pruebe con otras palabras, por ejemplo: «temperatura», «vacuna», «diarrea» o «peso».</div>`;
     return `<div class="burbuja guia"><b>${esc(m.titulo)}</b>
       <ul class="guia-puntos" style="margin-top:6px">${m.puntos.map((p) => `<li>${esc(p)}</li>`).join('')}</ul>
-      <div class="fuente">📖 Según la guía: <a href="#/guia/${m.ruta}">${esc(m.origen)}</a></div>
+      <div class="fuente">${m.fuente === 'complemento' ? '➕ Complemento (no está en la guía)' : `📗 Guía MAG${m.pag ? ', pág. ' + esc(m.pag) : ''}`} · <a href="#/guia/${m.ruta}">${esc(m.origen)}</a></div>
       ${m.otros?.length ? `<div class="fuente">También puede servirle: ${m.otros.map((o) => `<a href="#/guia/${o.ruta}">${esc(o.titulo)}</a>`).join(' · ')}</div>` : ''}</div>`;
   }).join('');
   return `<h1>💬 Pregúntele a la guía</h1>
@@ -566,7 +615,7 @@ async function vistaCuentas() {
   const lecs = [...r.lecs].sort((a, b) => (b.fecha + b.hora).localeCompare(a.fecha + a.hora)).slice(0, 30);
   const colorGan = r.ganancia >= 0 ? 'var(--verde)' : 'var(--rojo)';
   const conv = r.conversion;
-  const semConv = conv == null ? '' : conv <= 1.8 ? 'verde' : conv <= 2.1 ? 'amarillo' : 'rojo';
+  const semConv = conv == null ? '' : conv <= 1.9 ? 'verde' : conv <= 2.2 ? 'amarillo' : 'rojo';
 
   return `<h1>💰 Cuentas</h1>
     ${todos.length > 1 ? `<label for="selector-lote">Lote</label><select id="selector-lote">${todos.map((l) => `<option value="${l.id}" ${l.id === lote.id ? 'selected' : ''}>${esc(l.nombre)}${l.estado === 'cerrado' ? ' (cerrado)' : ''}</option>`).join('')}</select><p></p>` : ''}
@@ -617,9 +666,11 @@ async function vistaCuentas() {
 
     <section class="tarjeta"><h2>Registros del día a día</h2>
       ${lecs.length ? `<ul class="lista">${lecs.map((l) => {
-        const c = REGISTROS[l.tipo] || { icono: '📟', titulo: l.tipo, unidad: '' };
-        const t = `${c.titulo}: ${num(l.valor)} ${c.unidad}`;
-        return `<li><span style="font-size:1.4rem">${c.icono}</span><div class="crece"><b>${esc(t)}</b>
+        const c = REGISTROS[l.tipo] || { icono: l.tipo === 'sanidad' ? '💉' : '📟', titulo: l.tipo, unidad: '' };
+        const t = l.tipo === 'sanidad'
+          ? `${etiqueta(TIPOS_SANIDAD, l.clase).replace(/^\S+ /, '')}: ${l.producto} (${etiqueta(VIAS, l.via).toLowerCase()})`
+          : `${c.titulo}: ${num(l.valor)} ${c.unidad}${l.motivo ? ' · ' + l.motivo : ''}`;
+        return `<li><span style="font-size:1.4rem">${l.tipo === 'sanidad' ? '💉' : c.icono}</span><div class="crece"><b>${esc(t)}</b>
           <div class="sub">${fechaCorta(l.fecha)} · ${esc(l.hora || '')}${l.origen === 'sensor' ? ' · sensor' : ''}</div></div>
           <button class="icono-btn" data-accion="borrar-lec" data-id="${l.id}" data-texto="${esc(t)}" aria-label="Borrar">🗑️</button></li>`;
       }).join('')}</ul>` : '<p class="nota">Nada anotado todavía.</p>'}

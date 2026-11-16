@@ -163,3 +163,7 @@ dialog::backdrop { background: rgba(0, 0, 0, .45); }
 .alerta.roja { border-left-color: var(--rojo); background: var(--rojo-claro); }
 .nota { font-size: .9rem; color: var(--tenue); }
 .separador { margin: 24px 0 12px; }
+
+.fuente-guia, .fuente-comp { display: inline-block; font-size: .8rem; font-weight: 600; border-radius: 999px; padding: 2px 10px; margin-bottom: 10px; }
+.fuente-guia { background: var(--verde-claro); color: var(--verde); }
+.fuente-comp { background: #eef0ea; color: var(--tenue); }

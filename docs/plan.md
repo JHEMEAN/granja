@@ -28,13 +28,20 @@ las tareas (recordatorios) y los registros del momento.
   y redacte la respuesta usando esos mismos fragmentos.
 
 ## Contenido de la guía
-`app/datos/guia.js` está redactado con valores de manejo estándar de pollo de engorde (Cobb/Ross).
-**Pendiente:** cotejarlo con la guía de El Sitio Avícola
-(`https://www.elsitioavicola.com/uploads/files/articles/16X22%20Pollo%20-%20FINAL.pdf`), que no se pudo
-descargar desde el entorno de desarrollo. Para incorporarla:
-1. Subir el PDF a `docs/fuentes/` del repositorio.
-2. Pedir a Claude que lo extraiga y actualice `app/datos/guia.js`. Las pantallas, el chat y el plan
-   de recordatorios se actualizan solos.
+Fuente principal: **«Guía Práctica para el Productor de Pollos Parrilleros»**, Ministerio de Agricultura y
+Ganadería del Paraguay (MAG), proyecto AIESRP con fondos de la Unión Europea, 2014
+(`docs/fuentes/guia-pollos-parrilleros-MAG-2014.pdf`).
+
+Se tomó de la guía: temperatura de confort por semana, humedad, pesos de referencia (días 7 a 42), consumo
+diario de balanceado, consumo de agua por cada 100 pollos, tipos de balanceado (iniciador días 1-20, crecimiento
+21-30, terminador 31 a la venta), calendario sanitario (vitaminas, Newcastle HB1 + Gumboro día 7, Gumboro día 14,
+La Sota día 21), reglas de vacunación, bioseguridad, fosa y compost, medicamentos y registros, instalaciones,
+densidad (8 a 10 aves/m²), bienestar animal y trazabilidad.
+
+La guía **no** trata algunos temas que la app necesita; se añadieron como **complemento** (prácticas estándar)
+y la app los marca así: programa de luz, señales de frío o calor, ayuno antes de la venta, síntomas de
+enfermedades comunes, cama, conversión e IEP. Cada sección de `app/datos/guia.js` lleva `fuente: 'guia'` (con su
+página) o `fuente: 'complemento'`.
 
 ## Notificaciones
 - Plan automático al crear un lote: preparar el galpón, precalentar, recepción, revisión de buches,

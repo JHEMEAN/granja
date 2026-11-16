@@ -2,22 +2,22 @@
 // No inventa respuestas: siempre muestra lo que dice la guía y de dónde lo sacó.
 
 const VACIAS = new Set(
-  ('a al algo algun alguna algunos ante antes como con cual cuales cuando cuanto cuantos cuanta cuantas de del desde donde ' +
+  ('a al algo algun alguna algunos ante antes como con cual cuales cuanto cuantos cuanta cuantas de del desde donde ' +
     'el ella ellos en entre era es esa ese eso esta este esto estan estar hay hace hacer la las le les lo los mas me mi mis ' +
     'muy no o otra otro para pero poco por porque puede pueden puedo que quiero se sea ser si sin sobre son su sus tan tengo ' +
     'tiene tienen todo todos tu un una uno unos y ya debo deben debe cada qué cómo cuál dia dias saber tener mucho mucha muchos muchas ' +
     'estan esta estoy hago haga hacer hace hacen me mis les nos hay dar dan ser estar tiempo cosa bien mal ' +
-    'pollo pollos pollito pollitos ave aves animales').split(' ')
+    'pollo pollos pollito pollitos ave aves animales necesito necesita necesitan quiero').split(' ')
 );
 
 // Palabras del campo que la gente usa y la guía dice de otra forma.
 const SINONIMOS = {
-  muerto: ['mortalidad', 'muerte'], muere: ['mortalidad', 'muerte'], muriendo: ['mortalidad', 'muerte', 'veterinario'], estornudan: ['estornudo'], toman: ['agua'],
+  muerto: ['mortalidad', 'fosa', 'compost'], muere: ['mortalidad', 'muerte'], muriendo: ['mortalidad', 'veterinario', 'alarma'], estornudan: ['estornudo'], toman: ['agua'],
   comida: ['alimento'], concentrado: ['alimento'], purina: ['alimento'], comer: ['alimento', 'comedero'], bulto: ['alimento'],
   beber: ['agua', 'bebedero'], tomar: ['agua'],
-  calor: ['temperatura', 'calefaccion'], frio: ['temperatura', 'calefaccion'], grado: ['temperatura'], calentar: ['calefaccion', 'temperatura'],
+  calor: ['temperatura', 'calefaccion'], frio: ['temperatura', 'calefaccion'], calentar: ['calefaccion', 'temperatura'],
   luz: ['iluminacion', 'oscuridad'], bombillo: ['luz'], foco: ['luz'], noche: ['oscuridad'],
-  vacunar: ['vacuna'], vacunacion: ['vacuna'],
+  vacunar: ['vacuna'], vacunacion: ['vacuna'], cuando: ['dia', 'calendario', 'edad'], grado: ['temperatura', 'guardar'], construir: ['lugar', 'granja'],
   enfermo: ['sintoma', 'enfermedad', 'veterinario'], enfermedad: ['sintoma'], triste: ['decaida'], decaido: ['decaida'],
   diarrea: ['sintoma'], moco: ['respirar'], tos: ['estornudo', 'respirar'], estornuda: ['estornudo'],
   pesar: ['peso'], pesa: ['peso'], kilo: ['peso', 'kg'], gramo: ['peso'], grande: ['peso'],
@@ -34,9 +34,16 @@ export function normalizar(t) {
   return t.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
 }
 
+// Formas irregulares que la raíz simple confundiría (p. ej. «muriendo» con «muros»).
+const FORMAS = {
+  muriendo: 'muerto', murieron: 'muerto', muere: 'muerto', mueren: 'muerto', murio: 'muerto', muertos: 'muerto', muertas: 'muerto', muerte: 'muerto', muertes: 'muerto',
+  construyo: 'construir', construye: 'construir', pongo: 'poner', doy: 'dar', bebe: 'beber', beben: 'beber', come: 'comer', comen: 'comer',
+};
+
 // Raíz muy simple para español: quita plurales y algunas terminaciones.
 function raiz(p) {
   if (/^\d+$/.test(p)) return p;
+  if (FORMAS[p]) p = FORMAS[p];
   if (p.length > 6) p = p.replace(/(aciones|iciones|amiento|imiento)$/, '');
   if (p.length > 6) p = p.replace(/(amos|emos|aron|ieron|an|en)$/, '');
   if (p.length > 5) p = p.replace(/(cion|mente|ando|iendo|ados|idas|idos|adas)$/, '');

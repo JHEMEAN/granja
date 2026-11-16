@@ -1,5 +1,5 @@
 // Guarda la app en el teléfono para que funcione sin internet.
-const VERSION = 'granja-v1';
+const VERSION = 'granja-v2';
 const ARCHIVOS = [
   './', 'index.html', 'estilos.css', 'app.js', 'db.js', 'buscador.js', 'recordatorios.js',
   'datos/guia.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
