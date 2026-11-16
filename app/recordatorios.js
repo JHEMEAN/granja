@@ -93,15 +93,63 @@ export async function marcarHecho(id, hecho = true) {
 
 // ---------------------------------------------------------------------------
 // Notificaciones
+//  - App de Android (Capacitor): se programan en el sistema del teléfono con el
+//    complemento LocalNotifications, así llegan aunque la app esté cerrada.
+//  - Navegador: aviso del sistema cuando la app está abierta o en segundo plano.
 // ---------------------------------------------------------------------------
-export const avisosDisponibles = () => 'Notification' in window;
-export const avisosActivos = () => avisosDisponibles() && Notification.permission === 'granted';
+export const esNativo = () => window.Capacitor?.isNativePlatform?.() === true;
+const nativo = (metodo, opciones) => window.Capacitor.nativePromise('LocalNotifications', metodo, opciones);
+let permisoNativo = 'prompt';
+
+export const avisosDisponibles = () => esNativo() || 'Notification' in window;
+export const avisosActivos = () =>
+  esNativo() ? permisoNativo === 'granted' : 'Notification' in window && Notification.permission === 'granted';
+
+// Número entero estable a partir de un texto (el sistema pide ids numéricos).
+function idNumerico(texto) {
+  let h = 7;
+  for (let i = 0; i < texto.length; i++) h = (h * 31 + texto.charCodeAt(i)) | 0;
+  return Math.abs(h) % 2000000000 || 1;
+}
 
 export async function pedirPermiso() {
+  if (esNativo()) {
+    const r = await nativo('requestPermissions');
+    permisoNativo = r.display;
+    if (permisoNativo === 'granted') {
+      await nativo('schedule', { notifications: [{ id: 1, title: 'Avisos activados', body: 'Le avisaremos aquí cuando toque una tarea.', schedule: { at: new Date(Date.now() + 2000).toISOString() } }] });
+      await sincronizarNativo();
+    }
+    return permisoNativo;
+  }
   if (!avisosDisponibles()) return 'no-disponible';
   const p = await Notification.requestPermission();
   if (p === 'granted') await mostrar('Avisos activados', 'Le avisaremos aquí cuando toque una tarea.', 'prueba');
   return p;
+}
+
+// Reprograma en el teléfono los avisos de los próximos 30 días.
+async function sincronizarNativo() {
+  if (permisoNativo !== 'granted') return;
+  const pendientesSistema = (await nativo('getPending')).notifications || [];
+  if (pendientesSistema.length) await nativo('cancel', { notifications: pendientesSistema.map((n) => ({ id: n.id })) });
+  const hoy = hoyISO(), ahora = new Date(), lista = [];
+  for (const r of await activos()) {
+    if (r.repetir === 'no' && r.hecho) continue;
+    for (let i = 0; i <= 30; i++) {
+      const dia = sumarDias(hoy, i);
+      if (!tocaEl(r, dia) || (i === 0 && estaHecho(r, dia))) continue;
+      const cuando = new Date(`${dia}T${r.hora}:00`);
+      if (cuando <= ahora) continue;
+      lista.push({
+        id: idNumerico(r.id + dia), title: '🐔 ' + r.titulo, body: r.detalle || 'Toque para abrir la app.',
+        schedule: { at: cuando.toISOString(), allowWhileIdle: true }, cuando,
+      });
+    }
+  }
+  lista.sort((a, b) => a.cuando - b.cuando);
+  const notifications = lista.slice(0, 60).map(({ cuando, ...n }) => n);
+  if (notifications.length) await nativo('schedule', { notifications });
 }
 
 async function mostrar(titulo, cuerpo, etiqueta) {
@@ -111,9 +159,18 @@ async function mostrar(titulo, cuerpo, etiqueta) {
   else new Notification(titulo, opciones);
 }
 
-// Revisa si algún recordatorio ya llegó a su hora y no se ha avisado.
+// Navegador: revisa si algún recordatorio ya llegó a su hora y no se ha avisado.
+// Android: vuelve a programar los avisos (se llama cada vez que algo cambia).
+let esperaNativo, revisando = false;
 export async function revisarAvisos() {
-  if (!avisosActivos()) return;
+  if (esNativo()) {
+    clearTimeout(esperaNativo);
+    esperaNativo = setTimeout(() => sincronizarNativo().catch(() => {}), 800);
+    return;
+  }
+  if (!avisosActivos() || revisando) return;
+  revisando = true;
+  try {
   const hoy = hoyISO(), ahora = horaActual();
   for (const r of await activos()) {
     if (estaHecho(r, hoy)) continue;
@@ -125,9 +182,15 @@ export async function revisarAvisos() {
     r.notificado = clave;
     await db.guardar('recordatorios', r);
   }
+  } finally { revisando = false; }
 }
 
-export function iniciarAvisos() {
+export async function iniciarAvisos() {
+  if (esNativo()) {
+    try { permisoNativo = (await nativo('checkPermissions')).display; } catch {}
+    revisarAvisos();
+    return;
+  }
   revisarAvisos();
   setInterval(revisarAvisos, 60 * 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) revisarAvisos(); });

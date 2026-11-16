@@ -348,10 +348,23 @@ async function activarAvisos() {
 
 async function exportar() {
   const copia = await db.exportar();
-  const blob = new Blob([JSON.stringify(copia, null, 1)], { type: 'application/json' });
+  const texto = JSON.stringify(copia, null, 1);
+  const nombre = `granja-copia-${hoyISO()}.json`;
+  if (rec.esNativo()) {
+    // En la app de Android se guarda el archivo y se abre «Compartir» (Drive, WhatsApp, correo…).
+    try {
+      const cap = window.Capacitor;
+      const { uri } = await cap.nativePromise('Filesystem', 'writeFile', { path: nombre, data: texto, directory: 'CACHE', encoding: 'utf8' });
+      await cap.nativePromise('Share', 'share', { title: 'Copia de Mi Granja', text: 'Copia de seguridad de Mi Granja', url: uri, dialogTitle: '¿Dónde guarda la copia?' });
+    } catch (e) {
+      if (!/cancel/i.test(e?.message || '')) aviso('No se pudo guardar la copia: ' + (e?.message || e));
+    }
+    return;
+  }
+  const blob = new Blob([texto], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `granja-copia-${hoyISO()}.json`;
+  a.download = nombre;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   aviso('Copia guardada en Descargas.');
@@ -694,7 +707,7 @@ async function vistaRecordatorios() {
     <section class="tarjeta"><h2>Hoy</h2>${pend.length ? `<ul class="lista">${pend.map((p) => filaRecordatorio(p)).join('')}</ul>` : '<p class="nota">Nada pendiente. 👍</p>'}</section>
     <section class="tarjeta"><h2>Próximos 14 días</h2>${prox.length ? `<ul class="lista">${prox.map((p) => filaRecordatorio(p, { mostrarFecha: true })).join('')}</ul>` : '<p class="nota">Nada programado.</p>'}</section>
     <section class="tarjeta"><h2>Mis recordatorios</h2>${propios.length ? `<ul class="lista">${propios.map((p) => filaRecordatorio(p, { conBorrar: true, mostrarFecha: true })).join('')}</ul>` : '<p class="nota">Aún no ha creado recordatorios propios.</p>'}</section>
-    <p class="nota">Los avisos llegan cuando la app está abierta o en segundo plano. Si el teléfono la cierra del todo, verá las tareas pendientes al abrirla.</p>`;
+    ${rec.esNativo() ? '' : '<p class="nota">En el navegador, los avisos llegan cuando la app está abierta o en segundo plano. Con la app de Android llegan siempre.</p>'}`;
 }
 
 async function vistaLotes() {
@@ -732,6 +745,7 @@ async function render() {
 
   const vista = $('#vista');
   vista.innerHTML = html;
+  rec.revisarAvisos();
   document.querySelectorAll('.menu a').forEach((x) => x.classList.toggle('activo', x.dataset.sec === sec || (sec === 'lote-nuevo' && x.dataset.sec === 'hoy')));
   const form = $('#form-pregunta');
   if (form) form.onsubmit = (e) => { e.preventDefault(); preguntar($('#pregunta').value); };
@@ -746,7 +760,7 @@ window.addEventListener('hashchange', () => {
 
 render();
 rec.iniciarAvisos();
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && !rec.esNativo()) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Para depurar y para la futura conexión IoT desde la consola.
 window.granja = { db, rec, buscador, resumen };

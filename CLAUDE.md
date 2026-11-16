@@ -9,3 +9,5 @@ HTML + CSS + módulos JS en `app/`. Ver `docs/plan.md` para el alcance y las dec
 - Los registros del día a día van a la tabla `lecturas` con `origen`, pensando en los sensores IoT.
 - Al cambiar archivos de `app/`, sube `VERSION` en `app/sw.js` para que los teléfonos reciban la actualización.
 - Probar: `cd app && python3 -m http.server 8080`.
+- App de Android: proyecto Capacitor en `android/` (la web se copia con `npx cap sync android`). El APK lo compila GitHub Actions (`.github/workflows/apk.yml`); aquí no hay SDK de Android.
+- En Android los complementos nativos se llaman con `window.Capacitor.nativePromise(plugin, método, opciones)` (no hay empaquetador).

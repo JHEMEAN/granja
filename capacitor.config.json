@@ -1,0 +1,10 @@
+{
+  "appId": "com.migranja.app",
+  "appName": "Mi Granja",
+  "webDir": "app",
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#2f6b3a"
+    }
+  }
+}

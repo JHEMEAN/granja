@@ -50,9 +50,9 @@ página) o `fuente: 'complemento'`.
 - Recordatorios propios: una vez, todos los días o cada semana.
 - **Limitación de la versión web:** el aviso salta cuando la app está abierta o en segundo plano.
   Si el teléfono la cierra del todo, las tareas aparecen al abrirla (en «Hoy» y en «Avisos»).
-- **Siguiente paso para avisos con la app cerrada:** empaquetar la misma app como APK de Android con
-  Capacitor y su complemento `LocalNotifications`, que programa los avisos en el sistema del teléfono.
-  No hace falta rehacer nada: `recordatorios.js` es el único archivo que cambia.
+- **App de Android (hecho):** la misma app empaquetada con Capacitor. `recordatorios.js` detecta que corre
+  dentro de Android y programa los avisos de los próximos 30 días en el sistema con `LocalNotifications`,
+  así llegan aunque la app esté cerrada (y se reprograman tras reiniciar el teléfono).
 
 ## Preparada para IoT
 Todos los registros del día a día van a la tabla `lecturas`:

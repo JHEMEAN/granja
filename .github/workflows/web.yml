@@ -1,0 +1,32 @@
+# Publica la versión web (para usarla en el computador) en GitHub Pages.
+# Requiere activar una vez: Settings → Pages → Source: «GitHub Actions».
+name: Versión web
+
+on:
+  push:
+    paths: ['app/**', '.github/workflows/web.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.despliegue.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: app
+      - id: despliegue
+        uses: actions/deploy-pages@v4
