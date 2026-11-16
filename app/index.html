@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2f6b3a">
+  <meta name="description" content="Cuentas, guía y recordatorios para la crianza de pollo de engorde. Funciona sin internet.">
+  <title>Mi Granja</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="estilos.css">
+</head>
+<body>
+  <header class="barra">
+    <a href="#/hoy" class="marca">🐔 Mi Granja</a>
+    <a href="#/lotes" class="barra-btn" aria-label="Lotes y ajustes">☰</a>
+  </header>
+
+  <main id="vista" tabindex="-1"></main>
+
+  <nav class="menu" aria-label="Menú principal">
+    <a href="#/hoy" data-sec="hoy"><span>🏠</span>Hoy</a>
+    <a href="#/guia" data-sec="guia"><span>📖</span>Guía</a>
+    <a href="#/preguntar" data-sec="preguntar"><span>💬</span>Preguntar</a>
+    <a href="#/cuentas" data-sec="cuentas"><span>💰</span>Cuentas</a>
+    <a href="#/recordatorios" data-sec="recordatorios"><span>🔔</span>Avisos</a>
+  </nav>
+
+  <dialog id="modal"></dialog>
+  <div id="aviso" role="status" aria-live="polite"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
