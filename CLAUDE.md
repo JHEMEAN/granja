@@ -11,3 +11,4 @@ HTML + CSS + módulos JS en `app/`. Ver `docs/plan.md` para el alcance y las dec
 - Probar: `cd app && python3 -m http.server 8080`.
 - App de Android: proyecto Capacitor en `android/` (la web se copia con `npx cap sync android`). El APK lo compila GitHub Actions (`.github/workflows/apk.yml`); aquí no hay SDK de Android.
 - En Android los complementos nativos se llaman con `window.Capacitor.nativePromise(plugin, método, opciones)` (no hay empaquetador).
+- Sensores: programa del ESP32 en `sensores/esp32-granja/` (lo compila `.github/workflows/esp32.yml`; aquí no hay toolchain). La app lo lee con `app/sensores.js`. Si cambia el formato de `/api/*`, cambie los dos lados y `docs/sensores.md`.

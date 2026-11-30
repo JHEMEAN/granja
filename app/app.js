@@ -5,6 +5,7 @@ import {
 } from './datos/guia.js';
 import { crearBuscador } from './buscador.js';
 import * as rec from './recordatorios.js';
+import * as sens from './sensores.js';
 
 const { hoyISO, diasEntre, sumarDias } = rec;
 const $ = (s, r = document) => r.querySelector(s);
@@ -423,6 +424,7 @@ const ACCIONES = {
   },
   pregunta: (el) => preguntar(el.dataset.texto),
   'limpiar-chat': () => { chat = []; guardarChat(); render(); },
+  'leer-sensores': leerSensoresAhora,
 };
 
 document.addEventListener('click', (e) => {
@@ -431,9 +433,158 @@ document.addEventListener('click', (e) => {
   e.preventDefault();
   ACCIONES[el.dataset.accion]?.(el);
 });
-document.addEventListener('change', (e) => {
+document.addEventListener('change', async (e) => {
   if (e.target.id === 'selector-lote') { elegirLote(e.target.value); render(); }
+  if (e.target.id === 'direccion-sensor') { sens.guardarAjustes({ direccion: e.target.value.trim() || '192.168.4.1' }); aviso('Dirección guardada.'); }
+  if (e.target.dataset.rele) {
+    const cual = e.target.dataset.rele, activo = e.target.checked;
+    aviso('Enviando al equipo…');
+    try {
+      await sens.cambiarRele(cual, activo, await loteActivo());
+      aviso(activo ? 'Activado.' : 'Desactivado.');
+    } catch {
+      aviso('Guardado. Se enviará al equipo la próxima vez que se conecte.');
+    }
+    render();
+  }
 });
+
+// ---------------------------------------------------------------------------
+// Sensores del galpón
+// ---------------------------------------------------------------------------
+function haceCuanto(ms) {
+  const min = Math.round((Date.now() - ms) / 60000);
+  if (min < 1) return 'hace un momento';
+  if (min < 60) return `hace ${min} min`;
+  const h = Math.round(min / 60);
+  return h < 24 ? `hace ${h} h` : `hace ${Math.round(h / 24)} días`;
+}
+
+function semaforoValor(id, valor, dia) {
+  if (valor == null) return ['rojo', 'Sin lectura: revise el sensor.'];
+  if (id === 'humedad') {
+    if (valor < HUMEDAD.min - 10 || valor > HUMEDAD.max + 10) return ['rojo', `Lo ideal: ${HUMEDAD.min} a ${HUMEDAD.max} %.`];
+    if (valor < HUMEDAD.min || valor > HUMEDAD.max) return ['amarillo', `Lo ideal: ${HUMEDAD.min} a ${HUMEDAD.max} %.`];
+    return ['verde', `Bien. Lo ideal: ${HUMEDAD.min} a ${HUMEDAD.max} %.`];
+  }
+  return semaforoTemperatura(valor, Math.max(0, dia));
+}
+
+// Lectura automática: si hay datos nuevos, vuelve a dibujar la pantalla.
+function leerSensoresEnSegundoPlano(lote) {
+  const p = sens.sincronizarSiToca(lote);
+  if (!p) return;
+  const ruta = location.hash;
+  p.then((r) => { if (r && location.hash === ruta && !$('#modal').open) render(); });
+}
+
+async function leerSensoresAhora() {
+  const lote = await loteActivo();
+  aviso('Leyendo los sensores…');
+  try {
+    const { nuevas } = await sens.sincronizar(lote);
+    aviso(nuevas ? `Listo: ${nuevas} lecturas nuevas guardadas.` : 'Listo: sensores leídos.');
+  } catch (e) {
+    aviso('No se pudo conectar. ¿El teléfono está en la red WiFi «MiGranja-Sensores»?');
+  }
+  render();
+}
+
+// Gráfica de las últimas 24 horas con la franja ideal.
+function grafica(lecturas, ids, rango, unidad) {
+  const desde = Date.now() - 24 * 3600 * 1000;
+  const series = ids.map((id) => ({
+    id, color: sens.SONDAS[id].color,
+    puntos: lecturas.filter((l) => l.sensorId === id)
+      .map((l) => ({ t: new Date(`${l.fecha}T${l.hora}`).getTime(), v: l.valor }))
+      .filter((p) => p.t >= desde).sort((a, b) => a.t - b.t),
+  })).filter((s) => s.puntos.length);
+  if (!series.length) return '<p class="nota">Todavía no hay lecturas de las últimas 24 horas.</p>';
+  const valores = series.flatMap((s) => s.puntos.map((p) => p.v)).concat(rango ? [rango.min, rango.max] : []);
+  let mn = Math.floor(Math.min(...valores) - 1), mx = Math.ceil(Math.max(...valores) + 1);
+  const W = 320, H = 150, iz = 30, ab = 18;
+  const x = (t) => iz + ((t - desde) / (24 * 3600 * 1000)) * (W - iz - 6);
+  const y = (v) => 6 + (1 - (v - mn) / (mx - mn)) * (H - ab - 6);
+  const marcas = [mn, Math.round((mn + mx) / 2), mx];
+  const horas = [0, 6, 12, 18, 24].map((h) => desde + h * 3600 * 1000);
+  return `<svg viewBox="0 0 ${W} ${H}" class="grafica" role="img" aria-label="Gráfica de las últimas 24 horas">
+    ${rango ? `<rect x="${iz}" y="${y(rango.max)}" width="${W - iz - 6}" height="${y(rango.min) - y(rango.max)}" class="franja"/>` : ''}
+    ${marcas.map((m) => `<line x1="${iz}" x2="${W - 6}" y1="${y(m)}" y2="${y(m)}" class="rejilla-g"/><text x="${iz - 4}" y="${y(m) + 4}" text-anchor="end">${m}</text>`).join('')}
+    ${horas.map((t, i) => `<text x="${x(t)}" y="${H - 4}" text-anchor="${i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}">${i === 4 ? 'ahora' : new Date(t).getHours() + 'h'}</text>`).join('')}
+    ${series.map((s) => `<polyline fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linejoin="round" points="${s.puntos.map((p) => `${x(p.t).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ')}"/>`).join('')}
+  </svg>
+  <div class="leyenda">${series.map((s) => `<span><i style="background:${s.color}"></i>${sens.SONDAS[s.id].nombre}</span>`).join('')}
+    ${rango ? `<span><i class="franja-l"></i>Ideal (${rango.min} a ${rango.max} ${unidad})</span>` : ''}</div>`;
+}
+
+function tarjetaSensoresHoy(estado, dia) {
+  if (!estado) return '';
+  const vals = (estado.valores || []).map((v) => {
+    const [c] = semaforoValor(v.id, v.valor, dia);
+    const u = sens.SONDAS[v.id]?.unidad || '';
+    return `<div><div class="etiqueta">${esc(sens.SONDAS[v.id]?.nombre || v.nombre)}</div>
+      <div class="grande-num" style="font-size:1.5rem">${v.valor == null ? '—' : num(v.valor)}<small> ${u}</small></div>
+      <span class="semaforo ${c}">${c === 'verde' ? 'bien' : c === 'amarillo' ? 'atención' : 'revisar'}</span></div>`;
+  }).join('');
+  return `<a class="tarjeta enlace-tarjeta" href="#/sensores" style="display:block">
+    <div class="fila" style="align-items:center"><b>🌡️ Sensores del galpón</b><span class="nota" style="text-align:right">${haceCuanto(estado.leido)} →</span></div>
+    <div class="rejilla rejilla-3" style="margin:10px 0 0">${vals}</div></a>`;
+}
+
+async function vistaSensores() {
+  const lote = await loteActivo();
+  const estado = sens.estadoGuardado();
+  const aj = sens.ajustes();
+  const dia = lote ? diasEntre(lote.fechaIngreso, hoyISO()) : 0;
+  const lecs = lote ? (await db.porLote('lecturas', lote.id)).filter((l) => l.origen === 'sensor') : [];
+  const t = temperaturaIdeal(Math.max(0, dia));
+  const hoy = hoyISO();
+  const extremos = (id) => {
+    const v = lecs.filter((l) => l.sensorId === id && l.fecha === hoy).map((l) => l.valor);
+    return v.length ? `mín. ${num(Math.min(...v))} · máx. ${num(Math.max(...v))}` : '';
+  };
+  const enWeb = !rec.esNativo() && location.protocol === 'https:';
+
+  const actuales = estado ? (estado.valores || []).map((v) => {
+    const [c, txt] = semaforoValor(v.id, v.valor, dia);
+    const u = sens.SONDAS[v.id]?.unidad || '';
+    return `<div class="tarjeta" style="margin:0"><div class="etiqueta">${esc(sens.SONDAS[v.id]?.nombre || v.nombre)}</div>
+      <div class="grande-num">${v.valor == null ? '—' : num(v.valor)}<small> ${u}</small></div>
+      <span class="semaforo ${c}">${c === 'verde' ? 'bien' : c === 'amarillo' ? 'atención' : 'revisar'}</span>
+      <p class="nota" style="margin:6px 0 0">${esc(txt)}</p>
+      ${extremos(v.id) ? `<p class="nota" style="margin:4px 0 0">Hoy: ${extremos(v.id)}</p>` : ''}</div>`;
+  }).join('') : '';
+
+  return `<a href="#/hoy" class="nota">← Hoy</a><h1 style="margin-top:8px">🌡️ Sensores del galpón</h1>
+    ${enWeb ? `<div class="tarjeta alerta">Los sensores se leen desde la <b>app de Android</b>. Esta versión web no puede conectarse a ellos.</div>` : ''}
+    ${estado ? `<p class="nota">Última lectura: ${haceCuanto(estado.leido)}${estado.alarma ? ` · ⚠️ ${esc(estado.motivo)}` : ''}</p>
+      <div class="rejilla">${actuales}</div>`
+    : `<section class="tarjeta"><h2>Cómo conectar</h2><ol class="guia-puntos">
+        <li>Encienda el equipo de sensores en el galpón.</li>
+        <li>En el teléfono, abra los ajustes de WiFi y conéctese a la red <b>MiGranja-Sensores</b> (clave <b>pollos1234</b>).</li>
+        <li>Si el teléfono dice que esa red «no tiene internet», elija <b>mantener la conexión</b>.</li>
+        <li>Vuelva aquí y toque <b>Leer sensores</b>.</li></ol></section>`}
+    <button class="btn primario ancho" data-accion="leer-sensores" style="margin-bottom:16px">🔄 Leer sensores</button>
+
+    <section class="tarjeta"><h2>Temperatura: últimas 24 horas</h2>
+      ${grafica(lecs, ['redondel', 'galpon'], lote ? t : null, '°C')}</section>
+    ${lecs.some((l) => l.sensorId === 'humedad') ? `<section class="tarjeta"><h2>Humedad: últimas 24 horas</h2>${grafica(lecs, ['humedad'], HUMEDAD, '%')}</section>` : ''}
+
+    <section class="tarjeta"><h2>Calefacción y ventilador automáticos</h2>
+      <p class="nota">El equipo prende y apaga solo la calefacción o el ventilador según la temperatura del redondel y la edad del lote.</p>
+      <label class="casilla"><input type="checkbox" data-rele="calor" ${aj.calor ?? estado?.reles?.calorAuto ? 'checked' : ''}> 🔥 Calefacción automática ${estado?.reles?.calorEncendido ? '<span class="semaforo amarillo">prendida</span>' : ''}</label>
+      <p class="ayuda">Se prende si hace menos de ${t.min} °C y se apaga al llegar a ${num((t.min + t.max) / 2)} °C.</p>
+      <label class="casilla"><input type="checkbox" data-rele="ventilador" ${aj.ventilador ?? estado?.reles?.ventiladorAuto ? 'checked' : ''}> 🌀 Ventilador automático ${estado?.reles?.ventiladorEncendido ? '<span class="semaforo amarillo">prendido</span>' : ''}</label>
+      <p class="ayuda">Se prende si hace más de ${t.max} °C y se apaga al bajar a ${num((t.min + t.max) / 2)} °C.</p>
+      <p class="nota">⚠️ Lo que se conecta al relé (110/220 V) debe instalarlo un electricista.</p>
+    </section>
+
+    <details class="tarjeta"><summary><b>Ajustes de conexión</b></summary>
+      <label for="direccion-sensor">Dirección del equipo</label>
+      <input id="direccion-sensor" value="${esc(aj.direccion)}" inputmode="decimal">
+      <p class="ayuda">Normalmente 192.168.4.1. Cámbiela solo si conectó el equipo a la red WiFi de la granja.</p>
+    </details>`;
+}
 
 // ---------------------------------------------------------------------------
 // Vistas
@@ -472,6 +623,7 @@ async function vistaHoy() {
     if (c !== 'verde') alertas.push([c, `🌡️ ${num(r.ultimaTemp.valor)} °C: ${t}`]);
   }
   if (!cerrado && colorM !== 'verde') alertas.push([colorM, '💀 ' + textoM]);
+  if (!cerrado) leerSensoresEnSegundoPlano(lote);
 
   return `
     <section class="tarjeta destacada">
@@ -483,6 +635,8 @@ async function vistaHoy() {
     </section>
 
     ${alertas.map(([c, t]) => `<div class="tarjeta alerta ${c === 'rojo' ? 'roja' : ''}">${esc(t)}</div>`).join('')}
+
+    ${cerrado ? '' : tarjetaSensoresHoy(sens.estadoGuardado(), r.dia)}
 
     <div class="rejilla rejilla-3">
       <div class="tarjeta" style="margin:0"><div class="etiqueta">Aves vivas</div><div class="grande-num">${num(r.vivas, 0)}</div></div>
@@ -625,7 +779,7 @@ async function vistaCuentas() {
   const cats = Object.entries(r.porCategoria).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
   const maxCat = Math.max(1, ...cats.map(([, v]) => v));
   const movs = [...r.movs].sort((a, b) => b.fecha.localeCompare(a.fecha));
-  const lecs = [...r.lecs].sort((a, b) => (b.fecha + b.hora).localeCompare(a.fecha + a.hora)).slice(0, 30);
+  const lecs = r.lecs.filter((l) => l.origen !== 'sensor').sort((a, b) => (b.fecha + b.hora).localeCompare(a.fecha + a.hora)).slice(0, 30);
   const colorGan = r.ganancia >= 0 ? 'var(--verde)' : 'var(--rojo)';
   const conv = r.conversion;
   const semConv = conv == null ? '' : conv <= 1.9 ? 'verde' : conv <= 2.2 ? 'amarillo' : 'rojo';
@@ -720,6 +874,7 @@ async function vistaLotes() {
       <div class="sub nota">${num(l.cantidad, 0)} pollitos · llegaron el ${fechaCorta(l.fechaIngreso)} · ${esc(l.raza || '')}</div></div></div>
       ${activo && l.id === activo.id ? '<p class="nota" style="margin:8px 0 0">Es el lote que está viendo.</p>' : `<button class="btn chico" style="margin-top:8px" data-accion="elegir-lote" data-id="${l.id}">Ver este lote</button>`}
     </div>`).join('') || '<p class="nota">Todavía no hay lotes.</p>'}
+    <a class="btn ancho separador" href="#/sensores">🌡️ Sensores del galpón</a>
     <h2 class="separador">Copia de seguridad</h2>
     <p class="nota">Los datos se guardan solo en este teléfono. Guarde una copia de vez en cuando por si se pierde o se cambia el teléfono.</p>
     <div class="fila"><button class="btn" data-accion="exportar">💾 Guardar copia</button><button class="btn" data-accion="importar">📂 Recuperar copia</button></div>`;
@@ -740,6 +895,7 @@ async function render() {
   else if (sec === 'cuentas') html = await vistaCuentas();
   else if (sec === 'recordatorios') html = await vistaRecordatorios();
   else if (sec === 'lotes') html = await vistaLotes();
+  else if (sec === 'sensores') html = await vistaSensores();
   else if (sec === 'lote-nuevo') { html = await vistaHoy(); setTimeout(nuevoLote, 0); history.replaceState(null, '', '#/hoy'); }
   else html = await vistaHoy();
 
@@ -763,4 +919,4 @@ rec.iniciarAvisos();
 if ('serviceWorker' in navigator && !rec.esNativo()) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 // Para depurar y para la futura conexión IoT desde la consola.
-window.granja = { db, rec, buscador, resumen };
+window.granja = { db, rec, sens, buscador, resumen };

@@ -1,8 +1,8 @@
 // Guarda la app en el teléfono para que funcione sin internet.
-const VERSION = 'granja-v3';
+const VERSION = 'granja-v4';
 const ARCHIVOS = [
   './', 'index.html', 'estilos.css', 'app.js', 'db.js', 'buscador.js', 'recordatorios.js',
-  'datos/guia.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
+  'sensores.js', 'datos/guia.js', 'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
 ];
 
 self.addEventListener('install', (e) => {

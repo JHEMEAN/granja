@@ -56,6 +56,11 @@ export const db = {
     await operar(tabla, 'readwrite', (os) => os.put(obj));
     return obj;
   },
+  // Guarda muchos registros en una sola operación (lecturas de sensores).
+  async guardarVarios(tabla, lista) {
+    if (!lista.length) return;
+    await operar(tabla, 'readwrite', (os) => { for (const o of lista) os.put(o); });
+  },
   borrar: (tabla, id) => operar(tabla, 'readwrite', (os) => os.delete(id)),
   porLote: (tabla, loteId) => operar(tabla, 'readonly', (os) => os.index('loteId').getAll(loteId)),
 

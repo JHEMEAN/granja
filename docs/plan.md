@@ -62,13 +62,15 @@ Todos los registros del día a día van a la tabla `lecturas`:
 tipo ∈ mortalidad | alimento | agua | temperatura | peso | (futuro: humedad, amoniaco)
 ```
 
-Hoy se llenan a mano. Con IoT:
-1. **Sensores:** ESP32 con temperatura y humedad (DHT22/SHT31), amoníaco (MQ-137), caudalímetro de agua
-   y báscula (celda de carga + HX711).
-2. **Centro local:** una Raspberry Pi en la granja recibe los datos por WiFi (MQTT), los guarda y sirve
-   la app en la red local, sin depender de internet.
-3. La app sincroniza las lecturas `origen: 'sensor'` desde la Raspberry, y las alertas de temperatura
-   que ya existen funcionan igual.
+Hoy se llenan a mano y, con el equipo de sensores, también solas.
+
+**Equipo de sensores (hecho, ver `docs/sensores.md`):** ESP32 con 2 sondas DS18B20 (redondel y galpón),
+DHT11 (humedad), pantalla OLED, semáforo de LEDs, buzzer, pulsador y relé de 2 canales (calefacción y
+ventilador automáticos). Crea su propia red WiFi; la app de Android descarga las lecturas (cada 10 min,
+hasta 7 días) y le manda el día del lote y la tabla de temperaturas de la guía.
+
+**Siguientes pasos posibles:** caudalímetro de agua, báscula (celda de carga + HX711), sensor de amoníaco,
+fotorresistencia para el programa de luz y PIR contra depredadores.
 
 ## Ideas descartadas o aplazadas
 - Integración con WhatsApp y facturas: no por ahora (uso personal).
