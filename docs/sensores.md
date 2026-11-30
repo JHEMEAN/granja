@@ -27,6 +27,8 @@ No se usan: sensor PIR, sensor de obstáculos, fotorresistencia, potenciómetro,
 
 ## Conexiones
 
+Dibujo de montaje de los primeros pasos (placa, protoboard y pantalla): [montaje-paso2y3.png](montaje-paso2y3.png)
+
 > Todo va a **3V3** (3,3 V) menos el módulo de relés, que va a **VIN** (5 V).
 > Una regla para no perderse: todos los **GND** se unen entre sí.
 
