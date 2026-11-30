@@ -1,0 +1,31 @@
+# Comprueba que el programa del ESP32 compila y deja el binario para descargar.
+name: Programa ESP32
+
+on:
+  push:
+    paths: ['sensores/**', '.github/workflows/esp32.yml']
+  workflow_dispatch:
+
+jobs:
+  compilar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: arduino/setup-arduino-cli@v2
+
+      - name: Instalar placa ESP32 y librerías
+        run: |
+          arduino-cli config init
+          arduino-cli config add board_manager.additional_urls https://espressif.github.io/arduino-esp32/package_esp32_index.json
+          arduino-cli core update-index
+          arduino-cli core install esp32:esp32
+          arduino-cli lib install OneWire DallasTemperature "Adafruit SSD1306" "Adafruit GFX Library" ArduinoJson
+
+      - name: Compilar
+        run: arduino-cli compile --fqbn esp32:esp32:esp32 --warnings default --output-dir salida sensores/esp32-granja
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: esp32-granja-binario
+          path: salida/*.bin
